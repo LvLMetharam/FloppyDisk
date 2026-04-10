@@ -1,0 +1,859 @@
+//pinagsamang code ni josh and mine
+
+
+
+//Code na may immunity + stage 1 transition to stage 2
+
+
+#include <windows.h>      
+#include <GL/glut.h>     
+#include <iostream>       
+#include <vector>         
+#include <cstdlib>        
+#include <ctime>          
+#include <sstream>
+#define STB_IMAGE_IMPLEMENTATION
+#include <GL/stb_image.h> 
+
+#include <fstream>
+#include <string>
+#include <filesystem>
+
+
+// Scrolling Background
+GLuint pngSky;  // Sky texture
+GLuint pngBGclouds;  // bg texture
+GLuint pngFGclouds;  // Ground texture
+GLuint pngBotG;  // Bottom Pipe texture
+GLuint pngTopG;  // Top pipe texture
+GLuint pngBotP;  // Bottom Pipe texture
+GLuint pngTopP;  // Top pipe texture
+GLuint pngBird;  // bird texture
+GLuint pngBird2;  // bird texture
+GLuint pngBird3;  // bird texture
+GLuint pngUsb1;  // bird life
+GLuint pngLife;  // bird life
+
+float xPosition1 = 0.0f;  // Initial position of the sky
+float xPosition2 = 0.0f;  // Initial position of the bg
+float xPosition3 = 0.0f;  // Initial position of the ground
+
+const int WINDOW_WIDTH = 800;    // Width of the game window
+const int WINDOW_HEIGHT = 600;   // Height of the game window
+const float BIRD_WIDTH = 30.0f;  // Width of the box
+const float BIRD_HEIGHT = 30.0f; // Height of the box
+const float GRAVITY = 0.5f;      // Box falls
+const float JUMP_STRENGTH = -10.0f; // Box jump
+const float PIPE_WIDTH = 50.0f;  // Width of the pipes
+const float PIPE_GAP = 200.0f;   // Gap 
+float PIPE_SPEED = 2.0f;         // Speed 
+int LEVEL = 100;
+float POW_MOD = 20.0f;
+
+float blinkTimer = 0.0f; //visual flash
+bool blinkUp = false; //mirror flash
+
+const float INITIAL_PIPE_GAP = 200.0f; // Initial gap between top and bottom pipes
+
+//message 2nd level
+bool LevelBanner = false;
+float LevelBannerTimer = 2.0f; // Display message for 2 seconds
+
+// Immunity for lives
+float immunityDuration = 2.0f; // Duration of immunity in seconds
+float immunityTimer = 0.0f; // Timer to track immunity
+float jumpTimer = 0.0f;  //Track how long ago the button was pressed in seconds
+bool isImmune = false; // Flag to indicate if the bird is immune
+
+bool paused = false; // Pause state
+bool cheatpaused = false; // CheatPause state
+
+void saveHighScore(int highScore);
+int readHighScore();
+int highScore = 0;
+
+std::string playerName; // Global variable for player name
+const std::string highScoreFilePath = "C:\\Users\\college.ncbaty\\source\\repos\\Project1\\Project1\\Source.cpp";
+
+void saveHighScore(int score) {
+    std::string filename = playerName + "_highscore.txt"; // High score file named after player
+    std::ofstream outFile(filename);
+    if (outFile.is_open()) {
+        outFile << score; // Save the score
+        outFile.close();
+        std::cout << "High score saved to " << filename << std::endl;
+    }
+    else {
+        std::cerr << "Could not open " << filename << " for writing." << std::endl;
+    }
+}
+
+
+int readHighScore() {
+    std::string filename = playerName + "_highscore.txt"; // High score file based on player name
+    std::ifstream inFile(filename);
+    int score = 0; // Default score
+    if (inFile.is_open()) {
+        inFile >> score; // Read the high score
+        inFile.close();
+        return score;
+    }
+    else {
+        // File doesn't exist, create it with a default score
+        std::ofstream outFile(filename);
+        if (outFile.is_open()) {
+            outFile << score; // Write the default score
+            outFile.close();
+            std::cout << filename << " created with default score 0." << std::endl;
+        }
+        else {
+            std::cerr << "Could not create " << filename << " for writing." << std::endl;
+        }
+        return score; // Return default score
+    }
+}
+void getPlayerName() {
+    std::cout << "Enter your name: ";
+    std::getline(std::cin, playerName);
+}
+
+
+
+void load(const char* filename, GLuint& textureID) {
+    int width, height, nrChannels;
+    unsigned char* data = stbi_load(filename, &width, &height, &nrChannels, 0);
+
+    if (data) {
+        glGenTextures(1, &textureID);
+        glBindTexture(GL_TEXTURE_2D, textureID);
+
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+
+        if (nrChannels == 3) {
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, width, height, 0, GL_RGB, GL_UNSIGNED_BYTE, data);
+        }
+        else if (nrChannels == 4) {
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, data);
+        }
+    }
+    else {
+        printf("Failed to load texture: %s\n", filename);
+    }
+
+    stbi_image_free(data);
+}
+// Draw Function
+void draw(GLuint texture, float x, float y, float width, float height) {
+    glEnable(GL_TEXTURE_2D);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    glBindTexture(GL_TEXTURE_2D, texture);
+
+    // Nearest-neighbor filtering for sharp pixel edges
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+
+    const float epsilon = 0.001f;
+
+    glBegin(GL_QUADS);
+    glTexCoord2f(epsilon, 1.0f - epsilon); glVertex2f(x, y);                // Bottom-left
+    glTexCoord2f(1.0f - epsilon, 1.0f - epsilon); glVertex2f(x + width, y); // Bottom-right
+    glTexCoord2f(1.0f - epsilon, epsilon); glVertex2f(x + width, y + height); // Top-right
+    glTexCoord2f(epsilon, epsilon); glVertex2f(x, y + height);              // Top-left
+    glEnd();
+
+    glDisable(GL_BLEND);
+    glDisable(GL_TEXTURE_2D);
+}
+// Background rendering function
+void bgRender() {
+    glEnable(GL_TEXTURE_2D);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    // Render textures with two instances for seamless looping
+    glBindTexture(GL_TEXTURE_2D, pngSky);
+    glColor3f(1.0f, 1.0f, 1.0f); //
+    draw(pngSky, xPosition1, 0.0f, WINDOW_WIDTH, 900);
+    draw(pngSky, xPosition1 + WINDOW_WIDTH, 0.0f, WINDOW_WIDTH, 900);
+
+    glBindTexture(GL_TEXTURE_2D, pngBGclouds);
+    draw(pngBGclouds, xPosition2, 0.0f, WINDOW_WIDTH, WINDOW_HEIGHT);
+    draw(pngBGclouds, xPosition2 + WINDOW_WIDTH, 0.0f, WINDOW_WIDTH, WINDOW_HEIGHT);
+
+    glBindTexture(GL_TEXTURE_2D, pngFGclouds);
+    draw(pngFGclouds, xPosition3, 0.0f, WINDOW_WIDTH, WINDOW_HEIGHT);
+    draw(pngFGclouds, xPosition3 + WINDOW_WIDTH, 0.0f, WINDOW_WIDTH, WINDOW_HEIGHT);
+
+    glDisable(GL_BLEND);
+    glDisable(GL_TEXTURE_2D);
+}
+
+// Timer function to update positions
+void bgTimer() {
+    xPosition1 -= 1.0f; if (xPosition1 <= -WINDOW_WIDTH) xPosition1 = 0.0f;
+    xPosition2 -= 1.5f; if (xPosition2 <= -WINDOW_WIDTH) xPosition2 = 0.0f;
+    xPosition3 -= 2.2f; if (xPosition3 <= -WINDOW_WIDTH) xPosition3 = 0.0f;
+}
+// Initialization function
+void import() {
+    load("C:\\Users\\college.ncbaty\\\Downloads\\Floppy\\base_skyClear.png", pngSky); // Replace with sky image path
+    load("C:\\Users\\college.ncbaty\\Downloads\\Floppy\\bg_clouds.png", pngBGclouds); // Replace with bg image path
+    load("C:\\Users\\college.ncbaty\\Downloads\\Floppy\\fg_clouds.png", pngFGclouds);  // Replace with ground image path
+
+
+    load("C:\\Users\\college.ncbaty\\Downloads\\Floppy\\pipe_pBot.png", pngBotP);  // Replace with bottom pipe
+    load("C:\\Users\\college.ncbaty\\Downloads\\Floppy\\pipe_pTop.png", pngTopP);  // Replace with top pipe
+    load("C:\\Users\\college.ncbaty\\Downloads\\Floppy\\pipe_gBot.png", pngBotG);  // Replace with bottom pipe
+    load("C:\\Users\\college.ncbaty\\Downloads\\Floppy\\pipe_gTop.png", pngTopG);  // Replace with top pipe
+
+    load("C:\\Users\\college.ncbaty\\Downloads\\Floppy\\usb1.png", pngUsb1);  // Replace with bird
+    load("C:\\Users\\college.ncbaty\\Downloads\\Floppy\\bird1.png", pngBird);  // Replace with bird
+    load("C:\\Users\\college.ncbaty\\Downloads\\Floppy\\bird2.png", pngBird2);  // Replace with bird
+    load("C:\\Users\\college.ncbaty\\Downloads\\Floppy\\bird3.png", pngBird3);  // Replace with bird
+
+    load("C:\\Users\\college.ncbaty\\Downloads\\Floppy\\birdLife.png", pngLife);  // Replace with life indicator
+}
+
+// Structure for the bird
+struct Bird {
+    float x, y;        // Bird's position
+    float velocity;    // Bird's falling speed
+    float power_time;  // How long the PowerUp lasts. 0 turns it back to normal
+    float immune_time; // Bird's immunity frames after getting hit
+    int max_life;
+    int mode;          // Bird's game mode, 0 for normal, 1 for usb, 2 for cd
+};
+struct Pipe {
+    float x;        // X position of the pipe
+    float top;      // Y position of the top of the pipe
+    float bottom;   // Y position of the bottom of the pipe
+    bool moveUp;    // Up or down for pipes
+};
+struct PowerUp {
+    float x, y;     // PowerUp's Position
+    float speed;    // How fast across the screen
+    float size;     // PowerUp Size
+    float time;     // How long it lasts
+    int mode;       // PowerUp's game mode, 0 for normal, 1 for usb, 2 for cd
+};
+
+std::vector<PowerUp> pows_health;
+std::vector<PowerUp> pows_usb;
+std::vector<Pipe> pipes_green;
+std::vector<Pipe> pipes_pink;
+Bird bird;
+
+bool gameOver = false;
+int score = 0;
+int lives = 3; // Number of lives
+int highScore1 = 0; // High score
+bool up = false;
+
+// Initialize the game settings
+void initPipes() {
+    pipes_green.clear(); // Clear any existing pipes
+    pipes_pink.clear();
+    srand(static_cast<unsigned>(time(0))); // Seed random number generator
+
+    //green pipes init
+    for (int i = 0; i < 3; ++i) {
+        Pipe pipe_green; // New pipe
+        pipe_green.moveUp = (i % 2 == 0); // Alternate pipe movement direction
+        pipe_green.x = WINDOW_WIDTH + i * 300; // Place pipe off the right side
+        pipe_green.top = rand() % (WINDOW_HEIGHT / 2) + 250; // Random height
+        pipe_green.bottom = pipe_green.top - INITIAL_PIPE_GAP; // Set initial bottom position based on the gap
+        pipes_green.push_back(pipe_green); // Add pipe to vector
+    }
+
+    //pink pipes init
+    for (int i = 0; i < 5; ++i) {
+        Pipe pipe_pink; // New pipe
+        pipe_pink.moveUp = (i % 2 == 0); // Alternate pipe movement direction
+        pipe_pink.x = WINDOW_WIDTH + i * 300; // Place pipe off the right side
+        pipe_pink.top = rand() % (WINDOW_HEIGHT / 2) + 250; // Random height
+        pipe_pink.bottom = pipe_pink.top - INITIAL_PIPE_GAP; // Set initial bottom position based on the gap
+        pipes_pink.push_back(pipe_pink); // Add pipe to vector
+    }
+}
+void initPows() {
+    pows_health.clear(); // Clear any existing powerups
+    pows_usb.clear();
+    srand(static_cast<unsigned>(time(0))); // Seed random number generator
+    for (int i = 0; i < 1; ++i) {
+        PowerUp pow_health;
+        pow_health.mode = 0;
+        pow_health.x = WINDOW_WIDTH + i * 300; // Place pipe off the right side
+        pow_health.y = (WINDOW_HEIGHT / 2);
+        pow_health.time = 0.03f;
+        //pow_health.y = rand() % (WINDOW_HEIGHT / 2); // Random height
+        pow_health.size = 1.0f;
+        pow_health.speed = 2.0f;
+        pows_health.push_back(pow_health); // Add pipe to vector
+    }
+    for (int i = 0; i < 1; ++i) {
+        PowerUp pow_usb;
+        pow_usb.mode = 0;
+        pow_usb.x = WINDOW_WIDTH + i * 300; // Place pipe off the right side
+        pow_usb.time = 0.03f;
+        pow_usb.y = rand() % (WINDOW_HEIGHT / 3); // Random height
+        pow_usb.size = 1.0f;
+        pow_usb.speed = 0.5f;
+        pows_usb.push_back(pow_usb); // Add pipe to vector
+    }
+}
+// Define USB Pow
+void powUSB(Bird& bird, float POW_TIME) {
+    bird.power_time = POW_TIME;
+    bird.mode = 1;
+    immunityTimer = POW_TIME + 1.0f;
+    isImmune = true;
+}
+void initGame() {
+    bird.x = 100.0f; // Start bird's X position
+    bird.y = WINDOW_HEIGHT / 2.0f; // Start bird in the middle
+    bird.velocity = 0.0f; // No downward speed at start
+    bird.max_life = 5;
+    bird.mode = 0;
+    initPipes();
+    initPows();
+
+    powUSB(bird,10.0f);
+
+    score = 0; // Reset score
+    lives = bird.max_life; // Reset lives
+    PIPE_SPEED = 2.0f; // Reset pipe speed
+    gameOver = false; // Reset game over state
+}
+
+// Draw the bird
+void drawBird() {
+    // Change color based on immunity status
+    if (isImmune) {
+        glColor3f(1.0f, 0.2f, 0.1f); // Red color for immunity
+    }
+    else {
+        glColor3f(1.0f, 1.0f, 1.0f); // Normal color
+    }
+
+    switch (bird.mode) //Change Sprites depending on the PowerUp
+    {
+    case 1:            //USB Mode
+        glColor3f(1.0f, 1.0f, 1.0f);
+        draw(pngUsb1, bird.x, bird.y, BIRD_WIDTH, BIRD_HEIGHT);
+        break;
+    default:
+        if (jumpTimer > 0.7f) {
+            draw(pngBird3, bird.x, bird.y, BIRD_WIDTH, BIRD_HEIGHT);
+        }
+        else if (0.1f <= jumpTimer <= 0.7f) {
+            draw(pngBird2, bird.x, bird.y, BIRD_WIDTH, BIRD_HEIGHT);
+        }
+        else {
+            draw(pngBird, bird.x, bird.y, BIRD_WIDTH, BIRD_HEIGHT);
+        }
+    }
+
+}
+
+// Draw a pipe
+void drawPipe(const Pipe& pipe, int color) {
+    // 0 - Green
+    // 1 - Pink
+    glColor3f(1.0f, 1.0f, 1.0f);
+    glEnable(GL_TEXTURE_2D);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    // Render top pipe
+
+    switch (color) {
+    case 1:
+        glBindTexture(GL_TEXTURE_2D, pngTopP);
+        draw(pngTopP, pipe.x, pipe.top, PIPE_WIDTH, WINDOW_HEIGHT + 128 - pipe.top);  // Top pipe
+        glBindTexture(GL_TEXTURE_2D, pngBotP);
+        draw(pngBotP, pipe.x, -128, PIPE_WIDTH, pipe.bottom + 128);  // Bottom pipe
+        break;
+    default:
+        glBindTexture(GL_TEXTURE_2D, pngTopG);
+        draw(pngTopG, pipe.x, pipe.top, PIPE_WIDTH, WINDOW_HEIGHT + 128 - pipe.top);  // Top pipe
+        glBindTexture(GL_TEXTURE_2D, pngBotG);
+        draw(pngBotG, pipe.x, -128, PIPE_WIDTH, pipe.bottom + 128);  // Bottom pipe
+    }
+    glDisable(GL_BLEND);
+    glDisable(GL_TEXTURE_2D);
+}
+void movePipe(Pipe& pipe, float SPD_MODIFIER, bool vertical) {
+    pipe.x -= PIPE_SPEED + SPD_MODIFIER;
+    // Allow pipes to move vertically only after they have been on screen for a bit
+    if (pipe.x < WINDOW_WIDTH - 300) {  // Example condition to check if pipes are on screen
+                                        // Check score to determine if pipes should move vertically
+        if ((LEVEL > 1) && (vertical == true)) {
+            if (pipe.moveUp) {
+                pipe.top += PIPE_SPEED / 2;
+                pipe.bottom += PIPE_SPEED / 2;
+            }
+            else {
+                pipe.top -= PIPE_SPEED / 2;
+                pipe.bottom -= PIPE_SPEED / 2;
+            }
+            // Logic to change pipe direction when they reach edges
+            if (pipe.top > WINDOW_HEIGHT) {
+                pipe.moveUp = false;
+            }
+            if (pipe.bottom < 0) {
+                pipe.moveUp = true;
+            }
+        }
+    }
+}
+void collidePipe(const Pipe& pipe) {
+    if (bird.x < pipe.x + PIPE_WIDTH && bird.x + BIRD_WIDTH > pipe.x) {
+        if (bird.y < pipe.bottom || bird.y + BIRD_HEIGHT > pipe.top) {
+            if (!isImmune) { // Only lose a life if not immune
+                lives--;
+                isImmune = true; // Set immunity
+                immunityTimer = immunityDuration; // Reset timer
+                if (lives <= 0) {
+                    gameOver = true;
+                    std::cout << "Game Over: Collision with pipe." << std::endl;
+                }
+                else {
+                    //bird.y = WINDOW_HEIGHT / 2.0f; // Reset bird position
+                    bird.velocity = 0.0f; // Reset velocity
+                }
+            }
+        }
+    }
+}
+void gapPipe(Pipe& pipe, float GAP_MODIFIER, bool scoreable) {
+    if (pipe.x < -PIPE_WIDTH) {
+        if (scoreable) {
+            pipe.x = WINDOW_WIDTH;
+            pipe.top = (rand() % (WINDOW_HEIGHT / 2) + 256);
+            pipe.bottom = (pipe.top - INITIAL_PIPE_GAP);     // Maintain the gap for new pipes
+            score++;
+        }
+        else {
+            pipe.x = WINDOW_WIDTH;
+            pipe.top = (rand() % (WINDOW_HEIGHT / 3) + 128) + (GAP_MODIFIER / 2);
+            pipe.bottom = (pipe.top - INITIAL_PIPE_GAP) - (GAP_MODIFIER / 2);      // Maintain the gap for new pipes
+        }
+    }
+}
+
+
+// Draw Pows
+void drawPow(const PowerUp& pow, int type) {
+    // 0 - Life
+    // 1 - USB
+    glColor3f(1.0f, 1.0f, 1.0f);
+    glEnable(GL_TEXTURE_2D);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    switch (type) {
+    case 1:
+        glBindTexture(GL_TEXTURE_2D, pngLife);
+        draw(pngLife, pow.x, pow.y, pow.size, pow.size);
+        break;
+    default:
+        glBindTexture(GL_TEXTURE_2D, pngUsb1);
+        draw(pngUsb1, pow.x, pow.y, pow.size, pow.size);
+        break;
+    }
+    glDisable(GL_BLEND);
+    glDisable(GL_TEXTURE_2D);
+}
+void movePow(PowerUp& pow, float SPD_MODIFIER) {
+    pow.x -= pow.speed - SPD_MODIFIER;
+    // Allow pipes to move vertically only after they have been on screen for a bit
+    if (pow.x < WINDOW_WIDTH - 300) {  // Example condition to check if pipes are on screen
+        pow.x += WINDOW_WIDTH + 300;
+    }
+}
+void collidePow(const PowerUp& pow) {
+    if (bird.x < pow.x + pow.size && bird.x + BIRD_WIDTH > pow.x &&
+        bird.y < pow.y + pow.size && bird.y + BIRD_WIDTH > pow.y) {
+        if (bird.mode == 0) { //Only Enable if no Powerups are active
+            bird.mode = pow.mode;
+            bird.power_time = pow.time;
+            switch (pow.mode) {
+            case 1:
+                break;
+            default:
+                lives += 1;
+                break;
+            }
+            isImmune = true; // Set immunity
+            immunityTimer = immunityDuration; // Reset timer
+            std::cout << "PowerUp Obtained!" << std::endl;
+            bird.velocity = 0.0f; // Reset velocity
+        }
+    }
+}
+void decayPow() {
+    if (bird.power_time > 0) {
+        bird.power_time -= 0.03f;
+    }
+    else {
+        bird.mode = 0;
+    }
+}
+
+void blink() {
+    if (!blinkUp) {
+        if (blinkTimer > 1.0f) {
+            blinkTimer = 1.0f;
+            blinkUp = true;
+        }
+        else {
+            blinkTimer += 0.05f;
+        }
+    }
+    else {
+        if (blinkTimer < 0.0f) {
+            blinkTimer = 0.0f;
+            blinkUp = false;
+        }
+        else {
+            blinkTimer -= 0.05f;
+        }
+    }
+}
+//void std::cout << blinkTimer << std::endl;
+
+// Update the game state
+void updateGame(int value) {
+    blink();
+    bgTimer();
+    decayPow();
+    
+    if (!cheatpaused && !paused && !gameOver) {
+        switch (bird.mode) { //Change Physics depending on the PowerUp
+        case 1:             //USB Mode
+            bird.y -= bird.velocity;
+            break;
+        default:
+            bird.velocity += GRAVITY;
+            bird.y -= bird.velocity;
+            break;
+        }
+
+        if (bird.y < 0 || bird.y > WINDOW_HEIGHT) {
+            lives--;
+            if (lives <= 0) {
+                gameOver = true;
+                std::cout << "Game Over: Bird went out of bounds." << std::endl;
+            }
+            else {
+                bird.y = WINDOW_HEIGHT / 2.0f;
+                bird.velocity = 0.0f;
+            }
+        }
+        for (Pipe& pipeG : pipes_green) {
+            if (bird.mode == 1) {
+                movePipe(pipeG, POW_MOD, true);
+            }
+            else {
+                movePipe(pipeG, 0, true);
+            }
+            
+            collidePipe(pipeG);
+            gapPipe(pipeG, 0, true);
+        }
+
+        for (PowerUp& powH : pows_health) {
+            movePow(powH, 0);
+            collidePow(powH);
+        }
+
+        if (LEVEL > 2) {
+            for (Pipe& pipeP : pipes_pink) {
+                movePipe(pipeP, -3, false);
+                collidePipe(pipeP);
+                gapPipe(pipeP, 500, false);
+            }
+        }
+
+        if (isImmune) {
+            immunityTimer -= 0.03f; // Decrease immunity timer based on frame rate
+            if (immunityTimer <= 0.0f) {
+                isImmune = false; // Reset immunity
+            }
+        }
+
+        glutTimerFunc(30, updateGame, 0);
+    }
+    if (jumpTimer <= 0.0f) {
+        //do nothing
+    }
+    else {
+        jumpTimer -= 0.03f;
+    }
+
+    int previousScore = -1; // Initially set to a value that is not a multiple of 10
+    if (score / 10 > previousScore / 10 && score % 10 == 0 && !LevelBanner) {
+        LEVEL += 1;
+        LevelBanner = true;
+        LevelBannerTimer = 2.0f; // Reset timer for message display
+        PIPE_SPEED += 1;
+        previousScore = score; // Update previous score to the current score
+    }
+    if (LevelBanner) {
+        LevelBannerTimer -= 0.015f; // Reduce timer
+        if (LevelBannerTimer <= 0.0f) {
+            LevelBanner = false; // Hide message after timer ends
+        }
+    }
+    glutPostRedisplay();
+}
+
+// Display everything on the screen
+void display() {
+    glClear(GL_COLOR_BUFFER_BIT); // Clear buffer
+
+    bgRender();
+    drawBird();
+    for (const auto& pipeG : pipes_green) {
+        drawPipe(pipeG, 0);
+    }
+    for (const auto& pipeP : pipes_pink) {
+        drawPipe(pipeP, 1);
+    }
+
+    // Draw the score
+    glColor3f(1.0f, 0.5f, 0.0f); //color orange
+    glRasterPos2f(10, WINDOW_HEIGHT - 30); // Position for score display
+    std::ostringstream oss;
+    oss << score; // Add score 
+    std::string scoreStr = "Score: " + oss.str(); // Create a score
+    for (const char& c : scoreStr) {
+        glutBitmapCharacter(GLUT_BITMAP_TIMES_ROMAN_24, c);
+    }
+    glEnd();
+
+    // Draw high score
+    glColor3f(1.0f, 0.5f, 0.0f); //color orange
+    std::ostringstream ossHighScore;
+    ossHighScore << highScore; // Add high score
+    std::string highScoreStr = "High Score: " + ossHighScore.str(); // Create high score display
+    glRasterPos2f(10, WINDOW_HEIGHT - 60); // Position for high score display
+    for (const char& c : highScoreStr) {
+        glutBitmapCharacter(GLUT_BITMAP_TIMES_ROMAN_24, c);
+    }
+    glEnd();
+
+    // Render current lives
+    float birdWidth = 20.0f; // Width based on image size
+    float birdHeight = 20.0f; // Height based on image size
+    float spacing = 10.0f; // Space between lives
+
+    for (int i = 0; i < bird.max_life; ++i) { // Assuming maximum 3 lives displayed
+        glPushMatrix();
+        glTranslatef(WINDOW_WIDTH - (birdWidth + spacing) * (bird.max_life - i + 1), WINDOW_HEIGHT - 30, 0);
+
+
+        if (i < lives) {
+            // Draw normal life
+            glEnable(GL_TEXTURE_2D);
+            glBindTexture(GL_TEXTURE_2D, pngLife); // Bind the life texture
+            if (lives == 1) {
+                glColor4f(1.0f * blinkTimer, 1.0f * blinkTimer, 1.0f * blinkTimer, 1.0f);
+            }
+            else {
+                glColor4f(1.0f, 1.0f, 1.0f, 1.0f);
+            }
+            draw(pngLife, 0.0f, 0.0f, birdWidth, birdHeight); // Draw life
+            glDisable(GL_TEXTURE_2D);
+        }
+        else {
+            // Draw shadow for lost life
+            if (lives == 1) {
+                glColor4f(0.8f * blinkTimer, 0.3f * blinkTimer, 0.3f * blinkTimer, 0.8f * (blinkTimer / 2)); // Black color with transparency for lost lives
+            }
+            else {
+                glColor4f(0.8f, 0.3f, 0.3f,0.8f); // Black color with transparency for lost lives
+            }
+            draw(pngLife, 0.0f, 0.0f, birdWidth, birdHeight); // Drawing the shadow
+            glColor3f(1.0f, 1.0f, 1.0f); // fix transparency
+        }
+
+        glPopMatrix();
+    }
+
+
+    //Show message when game is paused
+    if (paused) {
+        glColor3f(0.7f, 0.3f, 0.0f); //Gray
+        glRasterPos2f((WINDOW_WIDTH / 2) - 200, (WINDOW_HEIGHT / 15)*8 );
+        const char* message = "GAME PAUSED. RESTART?";
+        for (const char* c = message; *c != '\0'; c++) {
+            glutBitmapCharacter(GLUT_BITMAP_TIMES_ROMAN_24, *c);
+        }
+        glColor3f(0.7f, 0.3f, 0.0f); //Gray
+        glRasterPos2f((WINDOW_WIDTH / 2) - 200, (WINDOW_HEIGHT / 15)*7 );
+        const char* message2 = "PRESS ESC TO CONTINUE";
+        for (const char* c = message2; *c != '\0'; c++) {
+            glutBitmapCharacter(GLUT_BITMAP_TIMES_ROMAN_24, *c);
+        }
+        glColor3f(0.7f, 0.3f, 0.0f); //Gray
+        glRasterPos2f((WINDOW_WIDTH / 2) - 200, (WINDOW_HEIGHT / 15)*6);
+        const char* message3 = "PRESS SPACE TO RESTART";
+        for (const char* c = message3; *c != '\0'; c++) {
+            glutBitmapCharacter(GLUT_BITMAP_TIMES_ROMAN_24, *c);
+        }
+    }
+
+    //Show message when game is cheat-paused
+    if (cheatpaused) {
+        glColor3f(0.7f, 0.3f, 0.0f); //Gray
+        glRasterPos2f((WINDOW_WIDTH / 2) - 200, (WINDOW_HEIGHT / 15) * 8);
+        const char* message = "PRESS SPACE TO RESTORE LIFE";
+        for (const char* c = message; *c != '\0'; c++) {
+            glutBitmapCharacter(GLUT_BITMAP_TIMES_ROMAN_24, *c);
+        }
+        glColor3f(0.7f, 0.3f, 0.0f); //Gray
+        glRasterPos2f((WINDOW_WIDTH / 2) - 200, (WINDOW_HEIGHT / 15) * 7);
+        const char* message2 = "PRESS ESC TO CONTINUE";
+        for (const char* c = message2; *c != '\0'; c++) {
+            glutBitmapCharacter(GLUT_BITMAP_TIMES_ROMAN_24, *c);
+        }
+    }
+
+    // Show message when game is over
+    if (gameOver) {
+        glColor3f(0.7f, 0.5f, 0.5f); // red
+        glRasterPos2f(WINDOW_WIDTH / 2 - 70, WINDOW_HEIGHT / 3);
+        const char* message = "GAME OVER!";
+        for (const char* c = message; *c != '\0'; c++) {
+            glutBitmapCharacter(GLUT_BITMAP_TIMES_ROMAN_24, *c);
+        }
+        const char* restart = "PRESS ANY KEY TO RESTART!";
+        glRasterPos2f(WINDOW_WIDTH / 2 - 150, WINDOW_HEIGHT / 2 - 50);
+        for (const char* c = restart; *c != '\0'; c++) {
+            glutBitmapCharacter(GLUT_BITMAP_TIMES_ROMAN_24, *c);
+        }
+
+    }
+
+    if (LevelBanner) {
+        glColor3f(1.0f, 1.0f, 0.0f); // Yellow color for the message
+        glRasterPos2f(WINDOW_WIDTH / 2 - 80, WINDOW_HEIGHT / 2); // Center the message
+
+        std::stringstream messageStream;
+        messageStream << "WELCOME TO LEVEL " << LEVEL;
+        std::string message = messageStream.str();
+
+        for (const char* c = message.c_str(); *c != '\0'; c++) { // Use c_str() to get a C-string
+            glutBitmapCharacter(GLUT_BITMAP_TIMES_ROMAN_24, *c);
+        }
+    }
+
+    glFlush();
+}
+
+// Handle mouse clicks
+void mouse(int button, int state, int x, int y) {
+    if (gameOver && button == GLUT_LEFT_BUTTON && state == GLUT_DOWN) {
+        std::cout << "Mouse clicked: Restarting game." << std::endl;
+        if (score > highScore) {
+            highScore = score; // Update high score if current score is greater
+            saveHighScore(highScore); // Save the new high score
+        }
+        initGame(); // Reset the game state
+        glutTimerFunc(30, updateGame, 0); // Start the game loop
+        glutPostRedisplay(); // Update the display
+    }
+}
+
+// Handle keyboard input
+void keyboard(unsigned char key, int x, int y) {
+    if (gameOver) {
+        std::cout << "Key pressed: Restarting game." << std::endl;
+        if (score > highScore) {
+            highScore = score; // Update high score if current score is greater
+            saveHighScore(highScore); // Save the new high score
+        }
+        initGame(); // Reset the game state
+        glutTimerFunc(30, updateGame, 0); // Start the game loop
+        glutPostRedisplay(); // Update the display
+    }
+    else if (key == ' '&&!cheatpaused) {
+        if (paused) {
+            std::cout << "Pause pressed: Restarting game." << std::endl;
+            if (score > highScore) {
+                highScore = score; // Update high score if current score is greater
+                saveHighScore(highScore); // Save the new high score
+            }
+            initGame(); // Reset the game state
+            glutTimerFunc(30, updateGame, 0); // Start the game loop
+            glutPostRedisplay(); // Update the display
+            paused = !paused; // Toggle the paused state
+            if (!paused) {
+                glutTimerFunc(30, updateGame, 0); // Resume the game loop
+            }
+        }
+        else {
+            bird.velocity = JUMP_STRENGTH; // Make the bird jump
+            jumpTimer = 1.0f;
+        }
+    }
+    else if (key == 'c' && !paused) {
+        std::cout << "Cheat Paused." << std::endl;
+        if (cheatpaused) {
+            lives = bird.max_life;
+            glutTimerFunc(30, updateGame, 0); // Resume the game loop
+        }
+        else {
+            //glutTimerFunc(30, updateGame, 0); // Resume the game loop
+        }
+        cheatpaused = !cheatpaused; // Toggle the paused state
+    } else if (key == ' ' && cheatpaused) {
+        lives = bird.max_life;
+        cheatpaused = !cheatpaused; // Toggle the paused state
+    }
+    else if (key == 27 && !cheatpaused) { // Escape key to toggle pause
+        paused = !paused; // Toggle the paused state
+        if (!paused) {
+            glutTimerFunc(30, updateGame, 0); // Resume the game loop
+        }
+        std::cout << "Game " << (paused ? "paused" : "resumed") << "." << std::endl;
+    }
+    else if (key == 27 && cheatpaused) { // Escape key to toggle pause
+        cheatpaused = !cheatpaused; // Toggle the paused state
+        if (!cheatpaused) {
+            glutTimerFunc(30, updateGame, 0); // Resume the game loop
+        }
+        std::cout << "Game " << (cheatpaused ? "cheatpaused" : "resumed") << "." << std::endl;
+    }
+}
+
+// Main function
+int main(int argc, char** argv) {
+    glutInit(&argc, argv); // Initialize GLUT
+    glutInitDisplayMode(GLUT_SINGLE | GLUT_RGB);
+    glutInitWindowSize(WINDOW_WIDTH, WINDOW_HEIGHT); // Set window size
+    glutCreateWindow("Flappy Bird Clone"); // Create the window
+    glClearColor(1.0f, 0.75f, 0.8f, 1.0f); // Set background color 
+
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    glOrtho(0, WINDOW_WIDTH, 0, WINDOW_HEIGHT, -1, 1); // Set coordinate system
+
+    getPlayerName();
+    highScore = readHighScore(); // Load the high score
+
+    import();
+    initGame();
+    glutDisplayFunc(display); // Set display function
+    glutKeyboardFunc(keyboard); // Set keyboard function
+    glutMouseFunc(mouse); // Set mouse function
+    glutTimerFunc(30, updateGame, 0); // Start game loop
+
+    glutMainLoop();
+    return 0;
+}
